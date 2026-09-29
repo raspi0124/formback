@@ -1,0 +1,96 @@
+name: Test and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formback-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run package
+      - name: Validate packages and release version
+        run: node scripts/release.mjs
+      - name: Install browser dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0t64 libasound2t64 libnss3 libgbm1 libxt6t64 fonts-noto-cjk
+      - run: npm run setup:browsers
+      - name: Test installed Chrome and Firefox extensions
+        run: npm run test:e2e
+        env:
+          FIXTURE_ORIGIN: http://127.0.0.1:4173
+      - name: Keep test evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: test-evidence
+          path: |
+            artifacts/e2e-results.json
+            artifacts/*-traffic.json
+            artifacts/*-network.json
+            artifacts/*-react.json
+            artifacts/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep verified packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-packages
+          path: |
+            artifacts/formback-chrome-*.zip
+            artifacts/formback-firefox-*.xpi
+            artifacts/SHA256SUMS
+            artifacts/release-notes.md
+            artifacts/e2e-results.json
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: release-packages
+          path: release
+      - name: Publish verified packages
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum --check SHA256SUMS
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace published assets.' >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" --verify-tag --draft \
+            --title "Formback $RELEASE_TAG" --notes-file release-notes.md \
+            formback-chrome-*.zip formback-firefox-*.xpi SHA256SUMS e2e-results.json
+          gh release edit "$RELEASE_TAG" --draft=false

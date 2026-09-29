@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Formback</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <span class="logo" aria-hidden="true">↶</span>
+        <div>
+          <h1>Formback</h1>
+          <p>入力の続きを、このブラウザに。</p>
+        </div>
+      </header>
+      <div id="notice" role="status" aria-live="polite"></div>
+      <section id="accessNotice" hidden>
+        <h2>サイトへのアクセス</h2>
+        <p>
+          保存・復元にはサイトへのアクセス許可が必要です。許可した後、対象ページを再読み込みしてください。
+        </p>
+        <button id="grantAccess">サイトへのアクセスを許可</button>
+      </section>
+      <section>
+        <h2>このページ</h2>
+        <p id="page" class="url"></p>
+        <p id="status">保存状態を確認しています…</p>
+        <div class="actions">
+          <button id="restore">今すぐ復元</button
+          ><button id="settingsPage" class="secondary">設定を開く</button>
+        </div>
+        <label
+          ><input
+            id="excluded"
+            type="checkbox"
+          />このサイトでは保存・復元しない</label
+        ><label class="stack"
+          >このサイトの復元イベント<select id="siteEvents">
+            <option value="inherit">全体設定に従う</option>
+            <option value="off">発火しない</option>
+            <option value="on">input / changeを発火</option>
+          </select></label
+        >
+      </section>
+      <section>
+        <h2>保存・復元の設定</h2>
+        <label
+          ><input id="enabled" type="checkbox" />保存・復元を有効にする</label
+        >
+        <fieldset>
+          <legend>保存・復元する項目</legend>
+          <label><input id="kind-text" type="checkbox" />テキスト系input</label
+          ><label
+            ><input
+              id="kind-textarea"
+              type="checkbox"
+            />複数行の文章（textarea）</label
+          ><label
+            ><input
+              id="kind-select"
+              type="checkbox"
+            />選択リスト（select）</label
+          ><label
+            ><input
+              id="kind-check"
+              type="checkbox"
+            />チェックボックス・ラジオボタン</label
+          >
+        </fieldset>
+        <label><input id="autoRestore" type="checkbox" />自動で復元する</label>
+        <p class="hint">
+          OFFの場合は「今すぐ復元」を押してください。保存は自動です。
+        </p>
+        <label
+          ><input id="events" type="checkbox" />復元時にinput /
+          changeを発火する</label
+        >
+        <p class="warning">
+          イベントを発火すると、サイト側の自動送信や画面遷移が起きる場合があります。
+        </p>
+        <p class="hint">
+          設定は自動保存されます。対象をOFFにしても保存済みデータは残ります。
+        </p>
+      </section>
+      <section>
+        <h2>保存データ</h2>
+        <p id="usage"></p>
+        <p class="hint">
+          保存期限はありません。端末内の拡張専用領域に保存し、外部には送信しません。
+        </p>
+        <div class="actions">
+          <button id="deletePage" class="danger secondary">
+            このページのデータを削除</button
+          ><button id="deleteAll" class="danger secondary">すべて削除</button>
+        </div>
+        <div id="pages"></div>
+      </section>
+      <section>
+        <h2>知っておいてほしいこと</h2>
+        <ul>
+          <li>
+            文章を空にしても以前の保存値は残り、再読み込みすると復元されます。消すには保存データを削除してください。
+          </li>
+          <li>
+            同じサイト・パスの入力を共有します。クエリ、ハッシュ、ログインアカウントは区別しません。
+          </li>
+          <li>
+            パスワード、認識できるカード・認証コード、autocomplete=offなどの欄は保存しません。本文中の機密情報までは判別できません。
+          </li>
+          <li>
+            編集済みの欄や一致が曖昧な欄は上書きしません。iframe・Shadow
+            DOM・独自エディター・プライベートブラウジングは対象外です。
+          </li>
+          <li>
+            サイトによっては復元した表示と内部状態が一致しません。値を監視するサイトでは、イベントOFFでもサイト側の処理が動く場合があります。必要に応じてサイトを除外してください。
+          </li>
+          <li>
+            保存完了前にブラウザを強制終了した場合、最後の入力が残らないことがあります。
+          </li>
+        </ul>
+      </section>
+      <footer>Formback · ローカル保存</footer>
+    </main>
+    <script src="ui.js"></script>
+  </body>
+</html>

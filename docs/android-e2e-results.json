@@ -1,0 +1,86 @@
+[
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "manual restore only, with the same overwrite protection",
+    "ok": true,
+    "ms": 4882
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "event OFF prevents event-triggered fetch, XHR, beacon and navigation",
+    "ok": true,
+    "ms": 2332
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "settings UI toggles, confirmation and deletion operate on real extension pages",
+    "ok": true,
+    "ms": 4155
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "mobile-width popup and settings keep controls reachable",
+    "ok": true,
+    "ms": 2810
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "settings without an originating tab never restore into another tab",
+    "ok": true,
+    "ms": 1124
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "full process restart retains extension, settings and form data",
+    "ok": true,
+    "ms": 606
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "manual restore only, with the same overwrite protection",
+    "ok": true,
+    "ms": 3374
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "event OFF prevents event-triggered fetch, XHR, beacon and navigation",
+    "ok": true,
+    "ms": 1889
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "settings UI toggles, confirmation and deletion operate on real extension pages",
+    "ok": true,
+    "ms": 3964
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "mobile-width popup and settings keep controls reachable",
+    "ok": true,
+    "ms": 2803
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "settings without an originating tab never restore into another tab",
+    "ok": true,
+    "ms": 1173
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "full process restart retains extension, settings and form data",
+    "ok": true,
+    "ms": 605
+  }
+]

@@ -1,0 +1,352 @@
+[
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "text, textarea, select, check and radio survive reload without events or sends",
+    "ok": true,
+    "ms": 2702
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "empty text retains old draft; explicit deletion prevents resurrection",
+    "ok": true,
+    "ms": 3626
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "empty select and unchecked state persist",
+    "ok": true,
+    "ms": 2974
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "manual restore only, with the same overwrite protection",
+    "ok": true,
+    "ms": 3397
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "each kind toggle prevents capture and restoration without deleting stored data",
+    "ok": true,
+    "ms": 10223
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "excluded site and global pause stop capture and restore",
+    "ok": true,
+    "ms": 6337
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "event OFF prevents event-triggered fetch, XHR, beacon and navigation",
+    "ok": true,
+    "ms": 2345
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "event ON emits input/change once and exposes site side effects",
+    "ok": true,
+    "ms": 3253
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "radio restoration establishes the final group before emitting events",
+    "ok": true,
+    "ms": 2377
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "site event override wins over global setting in both directions",
+    "ok": true,
+    "ms": 3714
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "explicit user submission still reaches server",
+    "ok": true,
+    "ms": 2756
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "pre-existing values, changed structure and ambiguous fields are protected",
+    "ok": true,
+    "ms": 3943
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "delayed forms restore and missing select option is skipped",
+    "ok": true,
+    "ms": 3008
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "sensitive controls never enter extension storage",
+    "ok": true,
+    "ms": 2143
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "query/hash share drafts; different path and origin do not",
+    "ok": true,
+    "ms": 2792
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "SPA navigation changes storage scope",
+    "ok": true,
+    "ms": 3541
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "tab recreation and concurrent tab updates preserve other fields",
+    "ok": true,
+    "ms": 3029
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "deletion invalidates pending debounced capture",
+    "ok": true,
+    "ms": 2905
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "composition guard saves only committed text",
+    "ok": true,
+    "ms": 3289
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "DOM changes do not restore into a field cleared during this visit",
+    "ok": true,
+    "ms": 2836
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "polling site can send even with restoration events disabled",
+    "ok": true,
+    "ms": 2323
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "React controlled state limitation is observed in both event modes",
+    "ok": true,
+    "ms": 3363
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "real extension reports quota failure without erasing previous data",
+    "ok": true,
+    "ms": 2284
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "settings UI toggles, confirmation and deletion operate on real extension pages",
+    "ok": true,
+    "ms": 4277
+  },
+  {
+    "browser": "firefox",
+    "version": "158.0",
+    "name": "full process restart retains extension, settings and form data",
+    "ok": true,
+    "ms": 611
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "text, textarea, select, check and radio survive reload without events or sends",
+    "ok": true,
+    "ms": 2859
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "empty text retains old draft; explicit deletion prevents resurrection",
+    "ok": true,
+    "ms": 3228
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "empty select and unchecked state persist",
+    "ok": true,
+    "ms": 2879
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "manual restore only, with the same overwrite protection",
+    "ok": true,
+    "ms": 3289
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "each kind toggle prevents capture and restoration without deleting stored data",
+    "ok": true,
+    "ms": 10265
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "excluded site and global pause stop capture and restore",
+    "ok": true,
+    "ms": 5920
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "event OFF prevents event-triggered fetch, XHR, beacon and navigation",
+    "ok": true,
+    "ms": 1942
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "event ON emits input/change once and exposes site side effects",
+    "ok": true,
+    "ms": 2606
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "radio restoration establishes the final group before emitting events",
+    "ok": true,
+    "ms": 2030
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "site event override wins over global setting in both directions",
+    "ok": true,
+    "ms": 2846
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "explicit user submission still reaches server",
+    "ok": true,
+    "ms": 2306
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "pre-existing values, changed structure and ambiguous fields are protected",
+    "ok": true,
+    "ms": 3404
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "delayed forms restore and missing select option is skipped",
+    "ok": true,
+    "ms": 3220
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "sensitive controls never enter extension storage",
+    "ok": true,
+    "ms": 2044
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "query/hash share drafts; different path and origin do not",
+    "ok": true,
+    "ms": 2566
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "SPA navigation changes storage scope",
+    "ok": true,
+    "ms": 2731
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "tab recreation and concurrent tab updates preserve other fields",
+    "ok": true,
+    "ms": 3176
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "deletion invalidates pending debounced capture",
+    "ok": true,
+    "ms": 2880
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "composition guard saves only committed text",
+    "ok": true,
+    "ms": 3116
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "DOM changes do not restore into a field cleared during this visit",
+    "ok": true,
+    "ms": 2685
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "polling site can send even with restoration events disabled",
+    "ok": true,
+    "ms": 2157
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "React controlled state limitation is observed in both event modes",
+    "ok": true,
+    "ms": 3012
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "real extension reports quota failure without erasing previous data",
+    "ok": true,
+    "ms": 2747
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "settings UI toggles, confirmation and deletion operate on real extension pages",
+    "ok": true,
+    "ms": 4001
+  },
+  {
+    "browser": "chrome",
+    "version": "154.0.8037.57",
+    "name": "full process restart retains extension, settings and form data",
+    "ok": true,
+    "ms": 606
+  }
+]
