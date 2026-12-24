@@ -17,10 +17,10 @@
   "devDependencies": {
     "@puppeteer/browsers": "^3.2.3",
     "@types/chrome": "^0.0.287",
-    "@types/jsdom": "^21.1.0",
+    "@types/jsdom": "^28.0.0",
     "@types/node": "^22.0.0",
     "esbuild": "^0.25.0",
-    "jsdom": "^26.0.0",
+    "jsdom": "^28.0.0",
     "prettier": "^3.9.9",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
