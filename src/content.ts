@@ -39,7 +39,9 @@ function start() {
     maxWait: ReturnType<typeof setTimeout> | undefined;
   let restoring = false,
     busy = false,
-    rerun = false;
+    rerun = false,
+    // Not every key or IME counts as activation in every browser.
+    interacted = false;
   const status: Status = {
     saved: 0,
     restored: 0,
@@ -216,7 +218,8 @@ function start() {
     clearTimeout(maxWait);
     debounce = maxWait = undefined;
     // Keep changes pending until the user has interacted with the page.
-    if (navigator.userActivation?.hasBeenActive === false) return;
+    if (!interacted && navigator.userActivation?.hasBeenActive === false)
+      return;
     if (changePage()) return;
     if (!snapshot) await refresh();
     if (!snapshot || !snapshot.settings.active) {
@@ -295,9 +298,17 @@ function start() {
   document.addEventListener("input", onEdit, true);
   document.addEventListener("change", onEdit, true);
   document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.isTrusted) interacted = true;
+    },
+    true,
+  );
+  document.addEventListener(
     "compositionstart",
     (e) => {
       if (e.isTrusted && e.target instanceof Element) {
+        interacted = true;
         composing.add(e.target);
         touched.add(e.target);
       }

@@ -781,6 +781,34 @@ for (const browser of browsers) {
       await reload();
       await expectValue("memo", "by user");
     });
+    await check(
+      "a password is not kept when its element is reused",
+      async () => {
+        await go("/reused");
+        await script(() => {
+          const field = document.createElement("input");
+          field.id = "step";
+          field.type = "password";
+          document.getElementById("main").append(field);
+          field.addEventListener("input", () => {
+            if (field.value !== "secret-step") return;
+            field.type = "text";
+            field.id = "phone";
+          });
+        });
+        await driver.findElement(By.id("step")).sendKeys("secret-step");
+        await sleep(1200);
+        assert.equal(await value("phone"), "secret-step");
+        assert.equal((await database()).pages[origin + "/reused"], undefined);
+        await type("phone", "0123");
+        await saved("/reused");
+        const { fields } = (await database()).pages[origin + "/reused"];
+        assert.deepEqual(
+          Object.values(fields).map((f) => f.value),
+          ["0123"],
+        );
+      },
+    );
     await check("pasted text is saved", async () => {
       await go("/paste");
       if (browser === "chrome") {
@@ -815,8 +843,6 @@ for (const browser of browsers) {
       await compose("start", "変換");
       await compose("commit", "確定");
       await expectValue("text", "確定");
-      await sleep(1200);
-      await driver.findElement(By.css("h1")).click();
       await saved("/no-click");
       await reload();
       await expectValue("text", "確定");
