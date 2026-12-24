@@ -10,25 +10,29 @@ const latinHints = new RegExp(
   [
     // Long words are matched anywhere, short ones only as whole words.
     "(?<!com)passcode|(?<!com)password|passwd|passphrase|pwd|\\bpass (?:code|word|phrase)",
-    "secret(?!ar)|token|\\bone ?time",
+    "^(?:pass ?)+$|\\b(?:admin|db|login|user|wifi) ?pass\\b|\\bpw\\b|\\b(?:api|private) ?keys?\\b",
+    "secret(?!ar)|token|\\bone ?time ?(?:\\d+ digit )?(?:code|key|pass|pin|pw)",
     "\\bt?otp|otp\\b",
     "\\bpin\\b|\\bpin(?:code|number|num|no)\\b|\\b(?:atm|card|login|new|old|sms|user)pin\\b",
-    "cv[cnv]\\b|\\bcv[cnv](?:code|number|num|no)\\b|\\bcsc\\b",
-    "\\b(?:mfa|2 ?fa|two ?factor)\\b",
-    "(?:security|verification|verify|confirmation|confirm|auth|authentication|authenticator|authorization|login|sms) ?code",
+    "(?:cv[cnv]|ccv)\\b|\\b(?:cv[cnv]|ccv)(?:code|number|num|no)\\b|\\bcsc\\b|card ?verification",
+    "\\b(?:mfa|2 ?fa|two ?factor)(?: ?code)?\\b",
+    "(?:security|verification|verify|confirmation|confirm|auth|authentication|authenticator|authorization|login|sms|recovery|backup) ?code",
     "(?:credit|debit) ?card",
     "(?<!dis|post)card ?(?:number|num\\b|no\\b|code|exp(?![elo])|csc)",
     "(?<!a)cc ?(?:number|exp|csc)|\\bcc ?(?:num|no)\\b",
   ].join("|"),
 );
 const japaneseHints =
-  /認証|暗証|パスワード|パスコード|ワンタイム|カードの?(?:番号|no(?![a-z])|有効期限)|セキュリティー?コード|(?:確認|検証)コード/;
-function namesSecret(text: string): boolean {
+  /認証|暗証|パスワード|パスコード|ワンタイム|トークン|カードの?(?:(?:確認)?番号|no(?![a-z])|有効期限)|セキュリティー?(?:コード|番号)|(?:確認|検証)コード/;
+// For a choice, "no" and "pass" are answers rather than a number or password.
+function namesSecret(text: string, choice: boolean): boolean {
   const normalized = text.normalize("NFKC");
   const words = (value: string) =>
     value
       .toLowerCase()
-      .replace(/(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])|[^a-z\d]+/g, " ");
+      .replace(/(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])|[^a-z\d]+/g, " ")
+      .replace(choice ? /no\b|\bpass\b/g : /$^/, "")
+      .trim();
   const camel = normalized
     .replace(/([a-z\d])([A-Z])/g, "$1 $2")
     .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
@@ -38,23 +42,48 @@ function namesSecret(text: string): boolean {
     japaneseHints.test(normalized.toLowerCase().replace(/\s/g, ""))
   );
 }
-const passwords = new WeakSet<Element>();
-export function rememberPassword(el: Element): void {
-  passwords.add(el);
+// Frameworks may reuse an element for another field, so keep its id and name.
+const passwords = new WeakMap<Element, string>();
+const identity = (el: Element) =>
+  JSON.stringify([el.getAttribute("id"), el.getAttribute("name")]);
+const wasPassword = (el: Element) => passwords.get(el) === identity(el);
+export function rememberPasswords(records: MutationRecord[]): void {
+  const before = new Map<Element, Record<string, string | null>>();
+  for (const { type, target, attributeName, oldValue } of records) {
+    if (type !== "attributes") continue;
+    const el = target as Element,
+      old = before.get(el) ?? {};
+    if (!(attributeName! in old)) old[attributeName!] = oldValue;
+    if (attributeName === "type" && oldValue?.toLowerCase() === "password")
+      old.password = "";
+    before.set(el, old);
+  }
+  for (const [el, old] of before)
+    if (
+      "password" in old &&
+      ["id", "name"].every((a) => !(a in old) || old[a] === el.getAttribute(a))
+    )
+      passwords.set(el, identity(el));
 }
-function isPrivate(el: Control): boolean {
-  if (el.type === "password") passwords.add(el);
+function textOf(node: Node): string {
+  if (node.nodeType === 3) return node.nodeValue ?? "";
+  if (/^(?:SELECT|OPTION|TEXTAREA)$/.test(node.nodeName)) return "";
+  return Array.from(node.childNodes, textOf).join("");
+}
+const isChoice = (type: string) => ["radio", "checkbox"].includes(type);
+export function isPrivate(el: Control): boolean {
+  if (el.type === "password") passwords.set(el, identity(el));
   const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase();
   return (
-    passwords.has(el) ||
+    wasPassword(el) ||
     /(?:^|\s)(?:cc-|one-time-code|current-password|new-password)/.test(ac) ||
     [
       `${el.id} ${el.name}`,
-      el.getAttribute("placeholder"),
+      el.tagName === "TEXTAREA" ? "" : el.getAttribute("placeholder"),
       el.getAttribute("aria-label"),
       ac,
-      ...Array.from(el.labels ?? [], (l) => l.textContent),
-    ].some((text) => text && namesSecret(text))
+      ...Array.from(el.labels ?? [], textOf),
+    ].some((text) => text && namesSecret(text, isChoice(el.type)))
   );
 }
 export function kindOf(el: Control): Kind | null {
@@ -70,7 +99,7 @@ export function kindOf(el: Control): Kind | null {
   if (el.tagName === "TEXTAREA") return "textarea";
   if (el.tagName === "SELECT") return "select";
   const type = (el as HTMLInputElement).type;
-  if (["checkbox", "radio"].includes(type)) return "check";
+  if (isChoice(type)) return "check";
   return [
     "text",
     "email",
@@ -91,10 +120,10 @@ function descriptor(el: Control): string {
   return JSON.stringify([
     el.tagName,
     // Showing a password must not change the identity of the surrounding form.
-    passwords.has(el) ? "password" : el.type,
+    wasPassword(el) ? "password" : el.type,
     el.id,
     el.name,
-    ["radio", "checkbox"].includes(el.type) ? el.value : "",
+    isChoice(el.type) ? el.value : "",
     el.tagName === "SELECT" ? (el as HTMLSelectElement).multiple : false,
   ]);
 }
@@ -153,8 +182,8 @@ export function entries(doc: Document): Entry[] {
 }
 export function hasPrivateName(key: string): boolean {
   try {
-    const [, , id, name] = JSON.parse(JSON.parse(key)[1]);
-    return namesSecret(`${id} ${name}`);
+    const [, type, id, name] = JSON.parse(JSON.parse(key)[1]);
+    return namesSecret(`${id} ${name}`, isChoice(type));
   } catch {
     return false;
   }

@@ -166,9 +166,7 @@ async function handle(msg: any, sender: chrome.runtime.MessageSender) {
     )
       throw Error("保存データが不正です");
     const incoming = Object.entries<FieldRecord>(msg.fields);
-    const accepted = incoming.filter(
-      ([, record]) => sizeOf(record) <= FIELD_LIMIT,
-    );
+    const accepted = incoming.filter((field) => sizeOf(field) <= FIELD_LIMIT);
     const error =
       accepted.length < incoming.length
         ? "1項目の上限（1 MiB）を超えた入力は保存していません。"

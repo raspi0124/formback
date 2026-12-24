@@ -13,7 +13,8 @@ import {
   equal,
   pristine,
   privateKeys,
-  rememberPassword,
+  isPrivate,
+  rememberPasswords,
   valueOf,
   type Control,
   type Entry,
@@ -214,6 +215,8 @@ function start() {
     clearTimeout(debounce);
     clearTimeout(maxWait);
     debounce = maxWait = undefined;
+    // Keep changes pending until the user has interacted with the page.
+    if (navigator.userActivation?.hasBeenActive === false) return;
     if (changePage()) return;
     if (!snapshot) await refresh();
     if (!snapshot || !snapshot.settings.active) {
@@ -258,6 +261,7 @@ function start() {
     }
   }
   function schedule(el: Control) {
+    if (isPrivate(el)) return;
     if (!dirty.size) pendingToken = snapshot?.token;
     dirty.add(el);
     clearTimeout(debounce);
@@ -317,9 +321,7 @@ function start() {
   });
   let mutationTimer: ReturnType<typeof setTimeout> | undefined;
   new MutationObserver((records) => {
-    for (const { oldValue, target } of records)
-      if (oldValue?.toLowerCase() === "password")
-        rememberPassword(target as Element);
+    rememberPasswords(records);
     if (records.every((r) => r.type === "attributes")) return;
     clearTimeout(mutationTimer);
     mutationTimer = setTimeout(() => {
@@ -330,7 +332,7 @@ function start() {
   }).observe(document.documentElement, {
     childList: true,
     subtree: true,
-    attributeFilter: ["type"],
+    attributeFilter: ["type", "id", "name"],
     attributeOldValue: true,
   });
   setInterval(changePage, 200);

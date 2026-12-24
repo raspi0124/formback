@@ -9,7 +9,7 @@ import {
   compatible,
   hasPrivateName,
   privateKeys,
-  rememberPassword,
+  rememberPasswords,
 } from "../src/fields";
 import {
   defaults,
@@ -139,6 +139,22 @@ const privateNames = [
   "カード有効期限",
   "ｾｷｭﾘﾃｨｺｰﾄﾞ",
   "ＰＩＮ",
+  "セキュリティ番号",
+  "カード確認番号",
+  "トークン",
+  "card_verification_value",
+  "ccv",
+  "mfacode",
+  "2facode",
+  "one-time password",
+  "one-time 6-digit code",
+  "pass",
+  "user_pass",
+  "pw",
+  "recovery_code",
+  "backupCode",
+  "api_key",
+  "privateKey",
 ];
 const ordinaryNames = [
   "shipping",
@@ -188,6 +204,16 @@ const ordinaryNames = [
   "カードノート",
   "郵便番号",
   "商品コード",
+  "クレジットカード",
+  "有効期限",
+  "exp_month",
+  "確認番号",
+  "access_code",
+  "one_time_donation",
+  "Select one time slot",
+  "boarding_pass",
+  "backup_contact",
+  "keyboard",
 ];
 const sources: Record<string, (name: string) => string> = {
   id: (name) => `<input id="${name}">`,
@@ -251,7 +277,6 @@ test("a password shown as text stays excluded and keeps the form identity", () =
   const d = dom(html);
   const before = entries(d).map((e) => e.key);
   const field = d.getElementById("a") as HTMLInputElement;
-  rememberPassword(field);
   field.type = "text";
   assert.deepEqual(
     entries(d).map((e) => e.key),
@@ -261,6 +286,89 @@ test("a password shown as text stays excluded and keeps the form identity", () =
     entries(d).map((e) => e.element.id),
     ["memo", "b"],
   );
+});
+test("a reused element is judged as the field it has become", async () => {
+  const next = '<form><input id="phone" name="phone"><input id="memo"></form>';
+  const stored = entries(dom(next)).map((e) => e.key);
+  for (const order of [
+    ["type", "id", "name"],
+    ["name", "id", "type"],
+  ]) {
+    const d = dom(
+      '<form><input id="a" name="a" type="password"><input id="memo"></form>',
+    );
+    const field = d.getElementById("a") as HTMLInputElement;
+    entries(d);
+    const observer = new d.defaultView!.MutationObserver(rememberPasswords);
+    observer.observe(d, {
+      subtree: true,
+      attributeFilter: ["type", "id", "name"],
+      attributeOldValue: true,
+    });
+    for (const name of order)
+      field.setAttribute(name, name === "type" ? "text" : "phone");
+    await Promise.resolve();
+    assert.deepEqual(
+      entries(d).map((e) => e.key),
+      stored,
+    );
+    assert.deepEqual(privateKeys(d, stored), []);
+  }
+});
+test("a password shown before it was examined is remembered", async () => {
+  const d = dom('<input id="a" type="password">');
+  const field = d.getElementById("a") as HTMLInputElement;
+  const observer = new d.defaultView!.MutationObserver(rememberPasswords);
+  observer.observe(field, {
+    attributeFilter: ["type", "id", "name"],
+    attributeOldValue: true,
+  });
+  field.type = "text";
+  await Promise.resolve();
+  assert.equal(entries(d).length, 0);
+});
+test("only the text of a label itself is considered", () => {
+  const eligible = (html: string) => entries(dom(html)).length;
+  assert.equal(
+    eligible(
+      '<label>お問い合わせ<select id="a"><option>確認コードが届かない</option></select></label>',
+    ),
+    1,
+  );
+  assert.equal(
+    eligible('<label>本文<textarea id="a">確認コード</textarea></label>'),
+    1,
+  );
+  assert.equal(
+    eligible(
+      '<label><span>確認<b>コード</b></span><select id="a"></select></label>',
+    ),
+    0,
+  );
+  assert.equal(
+    eligible(
+      '<textarea id="a" placeholder="確認コードは書かないでください"></textarea>',
+    ),
+    1,
+  );
+});
+test("both answers of a choice are treated alike", () => {
+  for (const names of [
+    ["has_card_yes", "has_card_no"],
+    ["gift_card_yes", "gift_card_no"],
+    ["hasCardYes", "hasCardNo"],
+    ["pass", "fail"],
+  ]) {
+    const all = entries(
+      dom(
+        names
+          .map((id) => `<input type="radio" name="x" id="${id}" value="${id}">`)
+          .join(""),
+      ),
+    );
+    assert.equal(all.length, 2, names[1]);
+    for (const { key } of all) assert.equal(hasPrivateName(key), false);
+  }
 });
 test("a form with an unusable action is identified like any other", () => {
   const html = '<form action="https://[/save?q=1"><input id="a"></form>';

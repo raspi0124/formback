@@ -219,6 +219,45 @@ for (const browser of browsers) {
       await driver.setContext(firefox.Context.CONTENT);
     }
   }
+  // Fill a field the way the browser's own autofill does.
+  async function fill(id, text) {
+    if (browser === "chrome") {
+      const { root } = await driver.sendAndGetDevToolsCommand(
+        "DOM.getDocument",
+        {},
+      );
+      const { nodeId } = await driver.sendAndGetDevToolsCommand(
+        "DOM.querySelector",
+        { nodeId: root.nodeId, selector: "#" + id },
+      );
+      const { node } = await driver.sendAndGetDevToolsCommand(
+        "DOM.describeNode",
+        { nodeId },
+      );
+      await driver.sendDevToolsCommand("Autofill.enable", {});
+      await driver.sendDevToolsCommand("Autofill.trigger", {
+        fieldId: node.backendNodeId,
+        address: { fields: [{ name: "EMAIL_ADDRESS", value: text }] },
+      });
+      return;
+    }
+    await driver.setContext(firefox.Context.CHROME);
+    try {
+      await script(
+        (id, text) => {
+          const code = `content.document.getElementById(${JSON.stringify(id)}).setUserInput(${JSON.stringify(text)})`;
+          window.gBrowser.selectedBrowser.messageManager.loadFrameScript(
+            "data:," + encodeURIComponent(code),
+            false,
+          );
+        },
+        id,
+        text,
+      );
+    } finally {
+      await driver.setContext(firefox.Context.CONTENT);
+    }
+  }
   async function database() {
     const prev = await driver.getWindowHandle();
     await driver.switchTo().window(ui);
@@ -722,6 +761,74 @@ for (const browser of browsers) {
       assert.equal((await database()).pages[origin + "/scripted"], undefined);
       await type("text", "typed");
       await saved("/scripted");
+    });
+    await check("edits made by the page wait for the user", async () => {
+      await go("/self-edit", "self-edit");
+      await sleep(2500);
+      const early = (await database()).pages[origin + "/self-edit"];
+      const seen = await script(() => [window.selfEdits, window.activeBefore]);
+      assert.deepEqual(seen, [
+        [
+          ["check", true],
+          ["text", true],
+        ],
+        false,
+      ]);
+      assert.equal(await value("check"), true);
+      assert.equal(early, undefined);
+      await type("memo", "by user");
+      await saved("/self-edit");
+      await reload();
+      await expectValue("memo", "by user");
+    });
+    await check("pasted text is saved", async () => {
+      await go("/paste");
+      if (browser === "chrome") {
+        await type("memo", "copied");
+        const memo = await driver.findElement(By.id("memo"));
+        await memo.sendKeys(Key.chord(Key.CONTROL, "a"));
+        await memo.sendKeys(Key.chord(Key.CONTROL, "x"));
+        await click("text");
+        const text = await driver.findElement(By.id("text"));
+        await text.sendKeys(Key.chord(Key.CONTROL, "v"));
+      } else {
+        await click("text");
+        await driver.setContext(firefox.Context.CHROME);
+        try {
+          await script(() => {
+            Components.classes["@mozilla.org/widget/clipboardhelper;1"]
+              .getService(Components.interfaces.nsIClipboardHelper)
+              .copyString("copied");
+            window.goDoCommand("cmd_paste");
+          });
+        } finally {
+          await driver.setContext(firefox.Context.CONTENT);
+        }
+      }
+      await expectValue("text", "copied");
+      await saved("/paste");
+      await reload();
+      await expectValue("text", "copied");
+    });
+    await check("text entered before any click is not lost", async () => {
+      await go("/no-click", "autofocus");
+      await compose("start", "変換");
+      await compose("commit", "確定");
+      await expectValue("text", "確定");
+      await sleep(1200);
+      await driver.findElement(By.css("h1")).click();
+      await saved("/no-click");
+      await reload();
+      await expectValue("text", "確定");
+    });
+    await check("text filled in by the browser is saved", async () => {
+      await go("/autofill");
+      await click("email");
+      await fill("email", "filled@example.test");
+      await expectValue("email", "filled@example.test");
+      await saved("/autofill");
+      await reload();
+      await expectValue("email", "filled@example.test");
     });
     await check(
       "a password shown as text is not saved and other fields still restore",
