@@ -6,36 +6,65 @@ export interface Entry {
   kind: Kind;
   key: string;
 }
-const sensitive =
-  /password|passwd|passcode|secret|token|one.?time|\botp\b|\bpin\b|\bcvv\b|\bcvc\b|credit.?card|card.?number|cc.?number|cc.?exp|cc.?csc|認証|暗証|パスワード|カード番号|セキュリティコード/i;
+const latinHints = new RegExp(
+  [
+    // Long words are matched anywhere, short ones only as whole words.
+    "(?<!com)passcode|(?<!com)password|passwd|passphrase|pwd|\\bpass (?:code|word|phrase)",
+    "secret(?!ar)|token|\\bone ?time",
+    "\\bt?otp|otp\\b",
+    "\\bpin\\b|\\bpin(?:code|number|num|no)\\b|\\b(?:atm|card|login|new|old|sms|user)pin\\b",
+    "cv[cnv]\\b|\\bcv[cnv](?:code|number|num|no)\\b|\\bcsc\\b",
+    "\\b(?:mfa|2 ?fa|two ?factor)\\b",
+    "(?:security|verification|verify|confirmation|confirm|auth|authentication|authenticator|authorization|login|sms) ?code",
+    "(?:credit|debit) ?card",
+    "(?<!dis|post)card ?(?:number|num\\b|no\\b|code|exp(?![elo])|csc)",
+    "(?<!a)cc ?(?:number|exp|csc)|\\bcc ?(?:num|no)\\b",
+  ].join("|"),
+);
+const japaneseHints =
+  /認証|暗証|パスワード|パスコード|ワンタイム|カードの?(?:番号|no(?![a-z])|有効期限)|セキュリティー?コード|(?:確認|検証)コード/;
+function namesSecret(text: string): boolean {
+  const normalized = text.normalize("NFKC");
+  const words = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])|[^a-z\d]+/g, " ");
+  const camel = normalized
+    .replace(/([a-z\d])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
+  return (
+    latinHints.test(words(normalized)) ||
+    latinHints.test(words(camel)) ||
+    japaneseHints.test(normalized.toLowerCase().replace(/\s/g, ""))
+  );
+}
+const passwords = new WeakSet<Element>();
+export function rememberPassword(el: Element): void {
+  passwords.add(el);
+}
+function isPrivate(el: Control): boolean {
+  if (el.type === "password") passwords.add(el);
+  const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase();
+  return (
+    passwords.has(el) ||
+    /(?:^|\s)(?:cc-|one-time-code|current-password|new-password)/.test(ac) ||
+    [
+      `${el.id} ${el.name}`,
+      el.getAttribute("placeholder"),
+      el.getAttribute("aria-label"),
+      ac,
+      ...Array.from(el.labels ?? [], (l) => l.textContent),
+    ].some((text) => text && namesSecret(text))
+  );
+}
 export function kindOf(el: Control): Kind | null {
   if (
     el.matches(":disabled") ||
     (el as HTMLInputElement).readOnly ||
-    el.closest("[inert]")
-  )
-    return null;
-  const ac = (el.getAttribute("autocomplete") ?? "").toLowerCase();
-  if (
-    ac === "off" ||
+    el.closest("[inert]") ||
+    el.getAttribute("autocomplete")?.toLowerCase() === "off" ||
     el.form?.getAttribute("autocomplete")?.toLowerCase() === "off" ||
-    /(?:^|\s)(?:cc-|one-time-code|current-password|new-password)/.test(ac)
-  )
-    return null;
-  const labels = Array.from(el.labels ?? [])
-    .map((l) => l.textContent)
-    .join(" ");
-  if (
-    sensitive.test(
-      [
-        el.id,
-        el.name,
-        el.getAttribute("placeholder"),
-        el.getAttribute("aria-label"),
-        labels,
-        ac,
-      ].join(" "),
-    )
+    isPrivate(el)
   )
     return null;
   if (el.tagName === "TEXTAREA") return "textarea";
@@ -61,14 +90,24 @@ export function kindOf(el: Control): Kind | null {
 function descriptor(el: Control): string {
   return JSON.stringify([
     el.tagName,
-    el.type,
+    // Showing a password must not change the identity of the surrounding form.
+    passwords.has(el) ? "password" : el.type,
     el.id,
     el.name,
     ["radio", "checkbox"].includes(el.type) ? el.value : "",
     el.tagName === "SELECT" ? (el as HTMLSelectElement).multiple : false,
   ]);
 }
-export function entries(doc: Document): Entry[] {
+function actionOf(form: HTMLFormElement, doc: Document): string {
+  const action = form.getAttribute("action") || doc.URL;
+  try {
+    const url = new URL(action, doc.URL);
+    return url.origin + url.pathname;
+  } catch {
+    return action.split(/[?#]/, 1)[0];
+  }
+}
+function identified(doc: Document): { element: Control; key: string }[] {
   const controls = Array.from(
     doc.querySelectorAll<Control>("input,textarea,select"),
   );
@@ -84,8 +123,7 @@ export function entries(doc: Document): Entry[] {
         ? [
             form.getAttribute("id") ?? "",
             form.getAttribute("name") ?? "",
-            new URL(form.getAttribute("action") || doc.URL, doc.URL).origin +
-              new URL(form.getAttribute("action") || doc.URL, doc.URL).pathname,
+            actionOf(form, doc),
             (form.getAttribute("method") || "get").toLowerCase(),
           ]
         : ["outside-form"],
@@ -93,20 +131,63 @@ export function entries(doc: Document): Entry[] {
     ]);
     return { signature, elements };
   });
-  const result: Entry[] = [];
+  const result: { element: Control; key: string }[] = [];
   for (const group of forms) {
     if (forms.filter((f) => f.signature === group.signature).length !== 1)
       continue;
     for (const element of group.elements) {
-      const kind = kindOf(element);
-      if (!kind || (!element.id && !element.name)) continue;
+      if (!element.id && !element.name) continue;
       const d = descriptor(element);
       if (group.elements.filter((el) => descriptor(el) === d).length !== 1)
         continue;
-      result.push({ element, kind, key: JSON.stringify([group.signature, d]) });
+      result.push({ element, key: JSON.stringify([group.signature, d]) });
     }
   }
   return result;
+}
+export function entries(doc: Document): Entry[] {
+  return identified(doc).flatMap(({ element, key }) => {
+    const kind = kindOf(element);
+    return kind ? [{ element, kind, key }] : [];
+  });
+}
+export function hasPrivateName(key: string): boolean {
+  try {
+    const [, , id, name] = JSON.parse(JSON.parse(key)[1]);
+    return namesSecret(`${id} ${name}`);
+  } catch {
+    return false;
+  }
+}
+// A record made while a password was shown as text has "text" in its key.
+function asText(key: string): string {
+  try {
+    const [signature, own] = JSON.parse(key);
+    const [form, controls] = JSON.parse(signature);
+    const convert = (descriptor: string) => {
+      const [tag, type, ...rest] = JSON.parse(descriptor);
+      return JSON.stringify([
+        tag,
+        type === "password" ? "text" : type,
+        ...rest,
+      ]);
+    };
+    return JSON.stringify([form, controls.map(convert).sort(), convert(own)]);
+  } catch {
+    return key;
+  }
+}
+/** Stored keys that belong to controls on this page which must not be kept. */
+export function privateKeys(doc: Document, stored: string[]): string[] {
+  if (!stored.length) return [];
+  const found = new Set<string>(),
+    kept = new Set<string>();
+  for (const { element, key } of identified(doc))
+    (isPrivate(element) ? found : kept).add(asText(key));
+  return stored.filter((key) => {
+    const normalized = asText(key);
+    return found.has(normalized) && !kept.has(normalized);
+  });
 }
 export function valueOf(el: Control, kind: Kind): Value {
   if (kind === "check") return (el as HTMLInputElement).checked;

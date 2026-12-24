@@ -1,6 +1,4 @@
 import {
-  active,
-  eventsEnabled,
   message,
   pageKey,
   type Snapshot,
@@ -14,11 +12,19 @@ import {
   entries,
   equal,
   pristine,
+  privateKeys,
+  rememberPassword,
   valueOf,
   type Control,
   type Entry,
 } from "./fields";
-if (window.top === window && /^https?:$/.test(location.protocol)) start();
+// A document with an opaque origin does not share drafts with its URL's origin.
+if (
+  window.top === window &&
+  /^https?:$/.test(location.protocol) &&
+  window.origin !== "null"
+)
+  start();
 function start() {
   let key = pageKey(location.href),
     generation = 0,
@@ -70,6 +76,13 @@ function start() {
     void refresh();
     return true;
   }
+  function forgetPrivate() {
+    const stored = snapshot?.record?.fields ?? {};
+    const fields = privateKeys(document, Object.keys(stored));
+    if (!fields.length) return;
+    for (const field of fields) delete stored[field];
+    message({ type: "forget", key, fields }).catch(fail);
+  }
   async function refresh() {
     const gen = generation,
       requestKey = key;
@@ -84,6 +97,7 @@ function start() {
       )
         cancel();
       snapshot = next;
+      forgetPrivate();
       if (next.settings.autoRestore) await restore(false);
     } catch (e) {
       fail(e);
@@ -97,18 +111,15 @@ function start() {
     }
     busy = true;
     const gen = generation;
-    // Capture live state before the asynchronous read, protecting edits and page updates during it.
-    const captured = new Map(
-      entries(document).map((e) => [e.element, valueOf(e.element, e.kind)]),
-    );
     try {
+      // Capture live state before the asynchronous read, protecting edits and page updates during it.
+      const captured = new Map(
+        entries(document).map((e) => [e.element, valueOf(e.element, e.kind)]),
+      );
       const next = await message<Snapshot>({ type: "read", key });
       if (gen !== generation || pageKey(location.href) !== key) return status;
       snapshot = next;
-      if (
-        !active(next.settings, key) ||
-        (!manual && !next.settings.autoRestore)
-      )
+      if (!next.settings.active || (!manual && !next.settings.autoRestore))
         return status;
       const all = entries(document);
       status.eligible = all.filter((e) => next.settings.kinds[e.kind]).length;
@@ -181,7 +192,7 @@ function start() {
       }
       status.restored += changed.length;
       status.skipped = skipped;
-      if (eventsEnabled(next.settings, key))
+      if (next.settings.events)
         for (const el of changed) {
           if (pageKey(location.href) !== key || !el.isConnected) break;
           el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -205,7 +216,7 @@ function start() {
     debounce = maxWait = undefined;
     if (changePage()) return;
     if (!snapshot) await refresh();
-    if (!snapshot || !active(snapshot.settings, key)) {
+    if (!snapshot || !snapshot.settings.active) {
       dirty.clear();
       pendingToken = undefined;
       return;
@@ -240,8 +251,8 @@ function start() {
         await refresh();
         return;
       }
-      status.saved = result.saved;
-      status.error = "";
+      if (result.saved) status.saved = result.saved;
+      status.error = result.error;
     } catch (e) {
       fail(e);
     }
@@ -282,7 +293,7 @@ function start() {
   document.addEventListener(
     "compositionstart",
     (e) => {
-      if (e.target instanceof Element) {
+      if (e.isTrusted && e.target instanceof Element) {
         composing.add(e.target);
         touched.add(e.target);
       }
@@ -292,10 +303,9 @@ function start() {
   document.addEventListener(
     "compositionend",
     (e) => {
-      if (e.target instanceof Element) {
-        composing.delete(e.target);
+      // Chrome can report isTrusted=false for this event, so rely on the start.
+      if (e.target instanceof Element && composing.delete(e.target))
         schedule(e.target as Control);
-      }
     },
     true,
   );
@@ -306,12 +316,23 @@ function start() {
     if (dirty.size) void save();
   });
   let mutationTimer: ReturnType<typeof setTimeout> | undefined;
-  new MutationObserver(() => {
+  new MutationObserver((records) => {
+    for (const { oldValue, target } of records)
+      if (oldValue?.toLowerCase() === "password")
+        rememberPassword(target as Element);
+    if (records.every((r) => r.type === "attributes")) return;
     clearTimeout(mutationTimer);
     mutationTimer = setTimeout(() => {
-      if (!changePage() && snapshot?.settings.autoRestore) void restore(false);
+      if (changePage()) return;
+      forgetPrivate();
+      if (snapshot?.settings.autoRestore) void restore(false);
     }, 100);
-  }).observe(document.documentElement, { childList: true, subtree: true });
+  }).observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["type"],
+    attributeOldValue: true,
+  });
   setInterval(changePage, 200);
   window.addEventListener("popstate", changePage);
   window.addEventListener("hashchange", changePage);

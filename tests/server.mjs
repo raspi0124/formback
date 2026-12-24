@@ -25,6 +25,8 @@ document.addEventListener('submit',e=>{if(mode==='native')return;e.preventDefaul
 if(mode==='poll'){let last='';setInterval(()=>{const value=document.getElementById('text')?.value;if(value && value!==last){last=value;fetch('/effect/poll',{method:'POST',body:value});window.evidence.network++;render()}},100)}
 if(mode==='late')setTimeout(()=>{document.getElementById('main').innerHTML=${JSON.stringify(controls)}},700);
 if(mode==='preset')document.getElementById('text').value='サーバーの値';
+if(mode==='bad-action')document.getElementById('main').setAttribute('action','https://[/save');
+if(mode==='code-label')document.getElementById('text').parentElement.firstChild.data='確認コード';
 if(mode==='changed')document.getElementById('memo').name='different';
 if(mode==='reorder'){const form=document.getElementById('main');form.prepend(document.getElementById('memo').parentElement)}
 if(mode==='ambiguous'){const x=document.getElementById('text').cloneNode();document.getElementById('main').append(x)}
@@ -66,6 +68,11 @@ export function startServer(
     }
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
+    if (url.searchParams.get("mode") === "sandbox")
+      res.setHeader(
+        "Content-Security-Policy",
+        "sandbox allow-scripts allow-forms",
+      );
     res.end(fixture(url));
   });
   return new Promise((resolve) =>

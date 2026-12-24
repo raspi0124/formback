@@ -37,8 +37,14 @@ export interface Token {
   page: number;
   settings: number;
 }
+export interface SiteSettings {
+  active: boolean;
+  kinds: Settings["kinds"];
+  autoRestore: boolean;
+  events: boolean;
+}
 export interface Snapshot {
-  settings: Settings;
+  settings: SiteSettings;
   record?: PageRecord;
   token: Token;
 }
@@ -50,6 +56,8 @@ export interface Status {
   eligible: number;
 }
 export const LIMIT = 8 * 1024 * 1024;
+export const SITE_LIMIT = 6 * 1024 * 1024;
+export const FIELD_LIMIT = 1024 * 1024;
 export function pageKey(url: string): string {
   const u = new URL(url);
   if (!["http:", "https:"].includes(u.protocol))
@@ -61,6 +69,14 @@ export function active(settings: Settings, url: string): boolean {
 }
 export function eventsEnabled(settings: Settings, url: string): boolean {
   return settings.siteEvents[new URL(url).origin] ?? settings.events;
+}
+export function siteSettings(settings: Settings, url: string): SiteSettings {
+  return {
+    active: active(settings, url),
+    kinds: settings.kinds,
+    autoRestore: settings.autoRestore,
+    events: eventsEnabled(settings, url),
+  };
 }
 export function initialDB(): Database {
   return {

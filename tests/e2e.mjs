@@ -178,6 +178,56 @@ for (const browser of browsers) {
     await el.sendKeys(text);
     assert.equal(await value(id), text === Key.BACK_SPACE ? "" : text);
   }
+  // Trusted IME composition: "start" leaves the text uncommitted.
+  async function compose(phase, text) {
+    if (browser === "chrome") {
+      await driver.sendDevToolsCommand(
+        phase === "start" ? "Input.imeSetComposition" : "Input.insertText",
+        phase === "start"
+          ? { text, selectionStart: text.length, selectionEnd: text.length }
+          : { text },
+      );
+      return;
+    }
+    await driver.setContext(firefox.Context.CHROME);
+    try {
+      await script(
+        (phase, text) => {
+          if (phase === "start") {
+            const tip = Components.classes[
+              "@mozilla.org/text-input-processor;1"
+            ].createInstance(Components.interfaces.nsITextInputProcessor);
+            if (!tip.beginInputTransactionForTests(window))
+              throw Error("IME unavailable");
+            tip.setPendingCompositionString(text);
+            tip.appendClauseToPendingComposition(
+              text.length,
+              tip.ATTR_RAW_CLAUSE,
+            );
+            tip.setCaretInPendingComposition(text.length);
+            tip.flushPendingComposition();
+            window.formbackTestInput = tip;
+          } else {
+            window.formbackTestInput.commitCompositionWith(text);
+            delete window.formbackTestInput;
+          }
+        },
+        phase,
+        text,
+      );
+    } finally {
+      await driver.setContext(firefox.Context.CONTENT);
+    }
+  }
+  async function database() {
+    const prev = await driver.getWindowHandle();
+    await driver.switchTo().window(ui);
+    const db = await asyncScript((done) =>
+      chrome.storage.local.get("database", (r) => done(r.database)),
+    );
+    await driver.switchTo().window(prev);
+    return db;
+  }
   async function click(id) {
     await driver.findElement(By.id(id)).click();
   }
@@ -635,32 +685,108 @@ for (const browser of browsers) {
     });
     await check("composition guard saves only committed text", async () => {
       await go("/composition");
-      await script(() =>
-        document
-          .getElementById("text")
-          .dispatchEvent(
-            new CompositionEvent("compositionstart", { bubbles: true }),
-          ),
-      );
-      await type("text", "変換途中");
-      await sleep(1200);
-      assert.equal(
-        (await rpc({ type: "uiState" })).pages.some(
-          (p) => p.url === origin + "/composition",
-        ),
-        false,
-      );
-      await script(() =>
-        document.getElementById("text").dispatchEvent(
-          new CompositionEvent("compositionend", {
-            bubbles: true,
-            data: "変換途中",
-          }),
-        ),
-      );
-      await saved("/composition");
-      await reload();
+      // Switching tabs would end the composition, so record writes meanwhile.
+      await driver.switchTo().window(ui);
+      await script((url) => {
+        window.savedTexts = [];
+        chrome.storage.onChanged.addListener(({ database }) => {
+          const page = database?.newValue?.pages[url];
+          for (const field of Object.values(page?.fields ?? {}))
+            window.savedTexts.push(field.value);
+        });
+      }, origin + "/composition");
+      await driver.switchTo().window(main);
+      await click("text");
+      await compose("start", "変換途中");
       await expectValue("text", "変換途中");
+      await sleep(1500);
+      await compose("commit", "変換確定");
+      await expectValue("text", "変換確定");
+      await saved("/composition");
+      await driver.switchTo().window(ui);
+      const texts = await script(() => window.savedTexts);
+      await driver.switchTo().window(main);
+      assert.deepEqual([...new Set(texts)], ["変換確定"]);
+      await reload();
+      await expectValue("text", "変換確定");
+    });
+    await check("only user input starts saving", async () => {
+      await go("/scripted");
+      await script(() => {
+        const field = document.getElementById("text");
+        field.value = "scripted";
+        for (const name of ["compositionstart", "compositionend"])
+          field.dispatchEvent(new CompositionEvent(name, { bubbles: true }));
+      });
+      await sleep(1200);
+      assert.equal((await database()).pages[origin + "/scripted"], undefined);
+      await type("text", "typed");
+      await saved("/scripted");
+    });
+    await check(
+      "a password shown as text is not saved and other fields still restore",
+      async () => {
+        await go("/reveal");
+        await script(() => {
+          const field = document.createElement("input");
+          field.id = "plain";
+          field.type = "password";
+          document.getElementById("main").append(field);
+        });
+        await type("plain", "secret-plain");
+        await script(() => (document.getElementById("plain").type = "text"));
+        await type("plain", "secret-shown");
+        await type("text", "ordinary");
+        await saved("/reveal");
+        const raw = JSON.stringify(
+          (await database()).pages[origin + "/reveal"],
+        );
+        assert.equal(raw.includes("secret-"), false);
+        assert.equal(raw.includes("ordinary"), true);
+        await reload();
+        await script(() => {
+          const field = document.createElement("input");
+          field.id = "plain";
+          field.type = "password";
+          document.getElementById("main").append(field);
+        });
+        await expectValue("text", "ordinary");
+      },
+    );
+    await check("a field that became ineligible is dropped alone", async () => {
+      await go("/relabelled");
+      await type("text", "first");
+      await type("memo", "second");
+      await saved("/relabelled");
+      const kept = async () =>
+        Object.values(
+          (await database()).pages[origin + "/relabelled"].fields,
+        ).map((f) => f.value);
+      assert.deepEqual((await kept()).sort(), ["first", "second"]);
+      await reload("code-label");
+      await expectValue("memo", "second");
+      assert.equal(await value("text"), "");
+      await driver.wait(async () => (await kept()).length === 1, 5000);
+      assert.deepEqual(await kept(), ["second"]);
+    });
+    await check("a form with an unusable action still restores", async () => {
+      await go("/bad-action", "bad-action");
+      await type("text", "kept");
+      await saved("/bad-action");
+      await reload("bad-action");
+      await expectValue("text", "kept");
+    });
+    await check("sandboxed documents do not share drafts", async () => {
+      await go("/isolated");
+      await type("text", "own draft");
+      await saved("/isolated");
+      await reload("sandbox");
+      assert.equal(await script(() => window.origin), "null");
+      assert.equal(await value("text"), "");
+      await type("text", "sandboxed");
+      await sleep(1200);
+      await reload();
+      await expectValue("text", "own draft");
     });
     await check(
       "DOM changes do not restore into a field cleared during this visit",
@@ -753,15 +879,16 @@ for (const browser of browsers) {
           () => (document.getElementById("text").value = "q".repeat(4000)),
         );
         await driver.findElement(By.id("text")).sendKeys("z");
-        await sleep(1000);
         await driver.switchTo().window(ui);
-        const actual = await asyncScript((done) =>
-          chrome.tabs.query({}, (tabs) => {
-            const t = tabs.find((t) => t.url?.endsWith("/quota"));
-            chrome.tabs.sendMessage(t.id, { type: "status" }, done);
-          }),
-        );
-        assert.match(actual.data.error, /8 MiB/);
+        await driver.wait(async () => {
+          const actual = await asyncScript((done) =>
+            chrome.tabs.query({}, (tabs) => {
+              const t = tabs.find((t) => t.url?.endsWith("/quota"));
+              chrome.tabs.sendMessage(t.id, { type: "status" }, done);
+            }),
+          );
+          return /8 MiB/.test(actual.data.error);
+        }, 15000);
         assert.equal(
           (await rpc({ type: "uiState" })).pages.some(
             (p) => p.url === origin + "/quota",
@@ -775,6 +902,12 @@ for (const browser of browsers) {
         );
         for (const k of Object.keys(backup.pages))
           assert.ok(preserved.includes(k));
+        await driver.switchTo().window(main);
+        await configure({ excluded: [alternate.origin] });
+        assert.deepEqual((await rpc({ type: "uiState" })).settings.excluded, [
+          alternate.origin,
+        ]);
+        await driver.switchTo().window(ui);
         await asyncScript(
           (db, done) => chrome.storage.local.set({ database: db }, done),
           backup,
@@ -921,6 +1054,24 @@ for (const browser of browsers) {
     await type("text", "ブラウザ再起動後の下書き");
     await choose("select", "b");
     await saved("/restart");
+    // Drafts written by an earlier version are tidied on the next start.
+    await driver.switchTo().window(ui);
+    await asyncScript((done) =>
+      chrome.storage.local.get("database", ({ database }) => {
+        const key = (name) =>
+          JSON.stringify([
+            "form",
+            JSON.stringify(["INPUT", "text", "", name, "", false]),
+          ]);
+        const record = { kind: "text", value: "earlier" };
+        database.pages["https://earlier.test/"] = {
+          fields: { [key("otp_code")]: record, [key("shipping")]: record },
+          updated: 1,
+        };
+        chrome.storage.local.set({ database }, done);
+      }),
+    );
+    await driver.switchTo().window(main);
     const restartSettings = {
       ...structuredClone(baseSettings),
       kinds: { ...baseSettings.kinds, textarea: false },
@@ -938,6 +1089,11 @@ for (const browser of browsers) {
           (await rpc({ type: "uiState" })).settings,
           restartSettings,
         );
+        const earlier = Object.keys(
+          (await database()).pages["https://earlier.test/"].fields,
+        );
+        assert.equal(earlier.length, 1);
+        assert.match(earlier[0], /shipping/);
         await go("/restart");
         await expectValue("text", "ブラウザ再起動後の下書き");
         assert.deepEqual(await value("select"), ["b"]);
