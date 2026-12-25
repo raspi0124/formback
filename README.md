@@ -19,7 +19,7 @@ npm ci
 npm run package
 ```
 
-生成物は `dist/chrome/`、`dist/firefox/`、`artifacts/formback-chrome-0.2.0.zip`、`artifacts/formback-firefox-0.2.0.xpi` です。XPIは未署名です。
+生成物は `dist/chrome/`、`dist/firefox/`、`artifacts/formback-chrome-0.2.1.zip`、`artifacts/formback-firefox-0.2.1.xpi` です。XPIは未署名です。
 
 ### Chrome
 
@@ -47,7 +47,7 @@ npm run package
 
 ### Android版Firefox
 
-Firefox 142以降を対象として、デスクトップ版と共通の `formback-firefox-0.2.0.xpi` にAndroid対応情報を含めています。**Android実機・エミュレーターでの動作は未検証です。** API互換性検査とデスクトップブラウザ上での狭幅UIテストを実施しています。検証範囲は [Android対応の記録](docs/android-support.md) を参照してください。
+Firefox 142以降を対象として、デスクトップ版と共通の `formback-firefox-0.2.1.xpi` にAndroid対応情報を含めています。**Android実機・エミュレーターでの動作は未検証です。** API互換性検査とデスクトップブラウザ上での狭幅UIテストを実施しています。検証範囲は [Android対応の記録](docs/android-support.md) を参照してください。
 
 通常利用には署名・配布が必要です。AMOのAndroid対応拡張として公開した後は、Android版Firefoxの拡張機能メニューまたはAMOからインストールできます。このリポジトリのXPIは未署名で、AMOへの公開・署名申請は行っていません。未署名XPIを通常版Firefoxに直接読み込んで恒久利用できるという意味ではありません。
 
@@ -146,9 +146,9 @@ Docker内のE2Eは内部利用専用のため、模擬ページをコンテナ�
 `package.json` と `package-lock.json` のバージョンに一致する `vX.Y.Z` タグをpushすると、同じ検証を通過したファイルをGitHub Releasesに公開します。例えば次の更新では：
 
 ```bash
-npm version 0.2.1
+npm version 0.2.2
 git push origin main
-git push origin v0.2.1
+git push origin v0.2.2
 ```
 
 `npm version` は作業ツリーがクリーンな状態で実行してください。バージョン更新コミットとタグを作成します。タグとパッケージのバージョンが不一致の場合は公開しません。公開済みReleaseは上書きしません。アップロード中に失敗して下書きが残った場合は、失敗理由を解消し、その下書きをGitHub上で削除してからActionsを再実行してください。
