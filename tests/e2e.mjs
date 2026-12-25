@@ -178,6 +178,95 @@ for (const browser of browsers) {
     await el.sendKeys(text);
     assert.equal(await value(id), text === Key.BACK_SPACE ? "" : text);
   }
+  // Trusted IME composition: "start" leaves the text uncommitted.
+  async function compose(phase, text) {
+    if (browser === "chrome") {
+      await driver.sendDevToolsCommand(
+        phase === "start" ? "Input.imeSetComposition" : "Input.insertText",
+        phase === "start"
+          ? { text, selectionStart: text.length, selectionEnd: text.length }
+          : { text },
+      );
+      return;
+    }
+    await driver.setContext(firefox.Context.CHROME);
+    try {
+      await script(
+        (phase, text) => {
+          if (phase === "start") {
+            const tip = Components.classes[
+              "@mozilla.org/text-input-processor;1"
+            ].createInstance(Components.interfaces.nsITextInputProcessor);
+            if (!tip.beginInputTransactionForTests(window))
+              throw Error("IME unavailable");
+            tip.setPendingCompositionString(text);
+            tip.appendClauseToPendingComposition(
+              text.length,
+              tip.ATTR_RAW_CLAUSE,
+            );
+            tip.setCaretInPendingComposition(text.length);
+            tip.flushPendingComposition();
+            window.formbackTestInput = tip;
+          } else {
+            window.formbackTestInput.commitCompositionWith(text);
+            delete window.formbackTestInput;
+          }
+        },
+        phase,
+        text,
+      );
+    } finally {
+      await driver.setContext(firefox.Context.CONTENT);
+    }
+  }
+  // Fill a field the way the browser's own autofill does.
+  async function fill(id, text) {
+    if (browser === "chrome") {
+      const { root } = await driver.sendAndGetDevToolsCommand(
+        "DOM.getDocument",
+        {},
+      );
+      const { nodeId } = await driver.sendAndGetDevToolsCommand(
+        "DOM.querySelector",
+        { nodeId: root.nodeId, selector: "#" + id },
+      );
+      const { node } = await driver.sendAndGetDevToolsCommand(
+        "DOM.describeNode",
+        { nodeId },
+      );
+      await driver.sendDevToolsCommand("Autofill.enable", {});
+      await driver.sendDevToolsCommand("Autofill.trigger", {
+        fieldId: node.backendNodeId,
+        address: { fields: [{ name: "EMAIL_ADDRESS", value: text }] },
+      });
+      return;
+    }
+    await driver.setContext(firefox.Context.CHROME);
+    try {
+      await script(
+        (id, text) => {
+          const code = `content.document.getElementById(${JSON.stringify(id)}).setUserInput(${JSON.stringify(text)})`;
+          window.gBrowser.selectedBrowser.messageManager.loadFrameScript(
+            "data:," + encodeURIComponent(code),
+            false,
+          );
+        },
+        id,
+        text,
+      );
+    } finally {
+      await driver.setContext(firefox.Context.CONTENT);
+    }
+  }
+  async function database() {
+    const prev = await driver.getWindowHandle();
+    await driver.switchTo().window(ui);
+    const db = await asyncScript((done) =>
+      chrome.storage.local.get("database", (r) => done(r.database)),
+    );
+    await driver.switchTo().window(prev);
+    return db;
+  }
   async function click(id) {
     await driver.findElement(By.id(id)).click();
   }
@@ -635,32 +724,202 @@ for (const browser of browsers) {
     });
     await check("composition guard saves only committed text", async () => {
       await go("/composition");
-      await script(() =>
-        document
-          .getElementById("text")
-          .dispatchEvent(
-            new CompositionEvent("compositionstart", { bubbles: true }),
-          ),
-      );
-      await type("text", "変換途中");
-      await sleep(1200);
-      assert.equal(
-        (await rpc({ type: "uiState" })).pages.some(
-          (p) => p.url === origin + "/composition",
-        ),
-        false,
-      );
-      await script(() =>
-        document.getElementById("text").dispatchEvent(
-          new CompositionEvent("compositionend", {
-            bubbles: true,
-            data: "変換途中",
-          }),
-        ),
-      );
-      await saved("/composition");
-      await reload();
+      // Switching tabs would end the composition, so record writes meanwhile.
+      await driver.switchTo().window(ui);
+      await script((url) => {
+        window.savedTexts = [];
+        chrome.storage.onChanged.addListener(({ database }) => {
+          const page = database?.newValue?.pages[url];
+          for (const field of Object.values(page?.fields ?? {}))
+            window.savedTexts.push(field.value);
+        });
+      }, origin + "/composition");
+      await driver.switchTo().window(main);
+      await click("text");
+      await compose("start", "変換途中");
       await expectValue("text", "変換途中");
+      await sleep(1500);
+      await compose("commit", "変換確定");
+      await expectValue("text", "変換確定");
+      await saved("/composition");
+      await driver.switchTo().window(ui);
+      const texts = await script(() => window.savedTexts);
+      await driver.switchTo().window(main);
+      assert.deepEqual([...new Set(texts)], ["変換確定"]);
+      await reload();
+      await expectValue("text", "変換確定");
+    });
+    await check("only user input starts saving", async () => {
+      await go("/scripted");
+      await script(() => {
+        const field = document.getElementById("text");
+        field.value = "scripted";
+        for (const name of ["compositionstart", "compositionend"])
+          field.dispatchEvent(new CompositionEvent(name, { bubbles: true }));
+      });
+      await sleep(1200);
+      assert.equal((await database()).pages[origin + "/scripted"], undefined);
+      await type("text", "typed");
+      await saved("/scripted");
+    });
+    await check("edits made by the page wait for the user", async () => {
+      await go("/self-edit", "self-edit");
+      await sleep(2500);
+      const early = (await database()).pages[origin + "/self-edit"];
+      const seen = await script(() => [window.selfEdits, window.activeBefore]);
+      assert.deepEqual(seen, [
+        [
+          ["check", true],
+          ["text", true],
+        ],
+        false,
+      ]);
+      assert.equal(await value("check"), true);
+      assert.equal(early, undefined);
+      await type("memo", "by user");
+      await saved("/self-edit");
+      await reload();
+      await expectValue("memo", "by user");
+    });
+    await check(
+      "a password is not kept when its element is reused",
+      async () => {
+        await go("/reused");
+        await script(() => {
+          const field = document.createElement("input");
+          field.id = "step";
+          field.type = "password";
+          document.getElementById("main").append(field);
+          field.addEventListener("input", () => {
+            if (field.value !== "secret-step") return;
+            field.type = "text";
+            field.id = "phone";
+          });
+        });
+        await driver.findElement(By.id("step")).sendKeys("secret-step");
+        await sleep(1200);
+        assert.equal(await value("phone"), "secret-step");
+        assert.equal((await database()).pages[origin + "/reused"], undefined);
+        await type("phone", "0123");
+        await saved("/reused");
+        const { fields } = (await database()).pages[origin + "/reused"];
+        assert.deepEqual(
+          Object.values(fields).map((f) => f.value),
+          ["0123"],
+        );
+      },
+    );
+    await check("pasted text is saved", async () => {
+      await go("/paste");
+      if (browser === "chrome") {
+        await type("memo", "copied");
+        const memo = await driver.findElement(By.id("memo"));
+        await memo.sendKeys(Key.chord(Key.CONTROL, "a"));
+        await memo.sendKeys(Key.chord(Key.CONTROL, "x"));
+        await click("text");
+        const text = await driver.findElement(By.id("text"));
+        await text.sendKeys(Key.chord(Key.CONTROL, "v"));
+      } else {
+        await click("text");
+        await driver.setContext(firefox.Context.CHROME);
+        try {
+          await script(() => {
+            Components.classes["@mozilla.org/widget/clipboardhelper;1"]
+              .getService(Components.interfaces.nsIClipboardHelper)
+              .copyString("copied");
+            window.goDoCommand("cmd_paste");
+          });
+        } finally {
+          await driver.setContext(firefox.Context.CONTENT);
+        }
+      }
+      await expectValue("text", "copied");
+      await saved("/paste");
+      await reload();
+      await expectValue("text", "copied");
+    });
+    await check("text entered before any click is not lost", async () => {
+      await go("/no-click", "autofocus");
+      await compose("start", "変換");
+      await compose("commit", "確定");
+      await expectValue("text", "確定");
+      await saved("/no-click");
+      await reload();
+      await expectValue("text", "確定");
+    });
+    await check("text filled in by the browser is saved", async () => {
+      await go("/autofill");
+      await click("email");
+      await fill("email", "filled@example.test");
+      await expectValue("email", "filled@example.test");
+      await saved("/autofill");
+      await reload();
+      await expectValue("email", "filled@example.test");
+    });
+    await check(
+      "a password shown as text is not saved and other fields still restore",
+      async () => {
+        await go("/reveal");
+        await script(() => {
+          const field = document.createElement("input");
+          field.id = "plain";
+          field.type = "password";
+          document.getElementById("main").append(field);
+        });
+        await type("plain", "secret-plain");
+        await script(() => (document.getElementById("plain").type = "text"));
+        await type("plain", "secret-shown");
+        await type("text", "ordinary");
+        await saved("/reveal");
+        const raw = JSON.stringify(
+          (await database()).pages[origin + "/reveal"],
+        );
+        assert.equal(raw.includes("secret-"), false);
+        assert.equal(raw.includes("ordinary"), true);
+        await reload();
+        await script(() => {
+          const field = document.createElement("input");
+          field.id = "plain";
+          field.type = "password";
+          document.getElementById("main").append(field);
+        });
+        await expectValue("text", "ordinary");
+      },
+    );
+    await check("a field that became ineligible is dropped alone", async () => {
+      await go("/relabelled");
+      await type("text", "first");
+      await type("memo", "second");
+      await saved("/relabelled");
+      const kept = async () =>
+        Object.values(
+          (await database()).pages[origin + "/relabelled"].fields,
+        ).map((f) => f.value);
+      assert.deepEqual((await kept()).sort(), ["first", "second"]);
+      await reload("code-label");
+      await expectValue("memo", "second");
+      assert.equal(await value("text"), "");
+      await driver.wait(async () => (await kept()).length === 1, 5000);
+      assert.deepEqual(await kept(), ["second"]);
+    });
+    await check("a form with an unusable action still restores", async () => {
+      await go("/bad-action", "bad-action");
+      await type("text", "kept");
+      await saved("/bad-action");
+      await reload("bad-action");
+      await expectValue("text", "kept");
+    });
+    await check("sandboxed documents do not share drafts", async () => {
+      await go("/isolated");
+      await type("text", "own draft");
+      await saved("/isolated");
+      await reload("sandbox");
+      assert.equal(await script(() => window.origin), "null");
+      assert.equal(await value("text"), "");
+      await type("text", "sandboxed");
+      await sleep(1200);
+      await reload();
+      await expectValue("text", "own draft");
     });
     await check(
       "DOM changes do not restore into a field cleared during this visit",
@@ -753,15 +1012,16 @@ for (const browser of browsers) {
           () => (document.getElementById("text").value = "q".repeat(4000)),
         );
         await driver.findElement(By.id("text")).sendKeys("z");
-        await sleep(1000);
         await driver.switchTo().window(ui);
-        const actual = await asyncScript((done) =>
-          chrome.tabs.query({}, (tabs) => {
-            const t = tabs.find((t) => t.url?.endsWith("/quota"));
-            chrome.tabs.sendMessage(t.id, { type: "status" }, done);
-          }),
-        );
-        assert.match(actual.data.error, /8 MiB/);
+        await driver.wait(async () => {
+          const actual = await asyncScript((done) =>
+            chrome.tabs.query({}, (tabs) => {
+              const t = tabs.find((t) => t.url?.endsWith("/quota"));
+              chrome.tabs.sendMessage(t.id, { type: "status" }, done);
+            }),
+          );
+          return /8 MiB/.test(actual.data.error);
+        }, 15000);
         assert.equal(
           (await rpc({ type: "uiState" })).pages.some(
             (p) => p.url === origin + "/quota",
@@ -775,6 +1035,12 @@ for (const browser of browsers) {
         );
         for (const k of Object.keys(backup.pages))
           assert.ok(preserved.includes(k));
+        await driver.switchTo().window(main);
+        await configure({ excluded: [alternate.origin] });
+        assert.deepEqual((await rpc({ type: "uiState" })).settings.excluded, [
+          alternate.origin,
+        ]);
+        await driver.switchTo().window(ui);
         await asyncScript(
           (db, done) => chrome.storage.local.set({ database: db }, done),
           backup,
@@ -921,6 +1187,24 @@ for (const browser of browsers) {
     await type("text", "ブラウザ再起動後の下書き");
     await choose("select", "b");
     await saved("/restart");
+    // Drafts written by an earlier version are tidied on the next start.
+    await driver.switchTo().window(ui);
+    await asyncScript((done) =>
+      chrome.storage.local.get("database", ({ database }) => {
+        const key = (name) =>
+          JSON.stringify([
+            "form",
+            JSON.stringify(["INPUT", "text", "", name, "", false]),
+          ]);
+        const record = { kind: "text", value: "earlier" };
+        database.pages["https://earlier.test/"] = {
+          fields: { [key("otp_code")]: record, [key("shipping")]: record },
+          updated: 1,
+        };
+        chrome.storage.local.set({ database }, done);
+      }),
+    );
+    await driver.switchTo().window(main);
     const restartSettings = {
       ...structuredClone(baseSettings),
       kinds: { ...baseSettings.kinds, textarea: false },
@@ -938,6 +1222,11 @@ for (const browser of browsers) {
           (await rpc({ type: "uiState" })).settings,
           restartSettings,
         );
+        const earlier = Object.keys(
+          (await database()).pages["https://earlier.test/"].fields,
+        );
+        assert.equal(earlier.length, 1);
+        assert.match(earlier[0], /shipping/);
         await go("/restart");
         await expectValue("text", "ブラウザ再起動後の下書き");
         assert.deepEqual(await value("select"), ["b"]);

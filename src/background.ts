@@ -1,15 +1,25 @@
 import { isExtensionUI } from "./ui-context";
+import { hasPrivateName } from "./fields";
 import {
   active,
+  FIELD_LIMIT,
   initialDB,
   LIMIT,
   mergeFields,
   pageKey,
   sameToken,
+  SITE_LIMIT,
+  siteSettings,
   tokenFor,
   type Database,
+  type FieldRecord,
   type Settings,
 } from "./shared";
+// Chrome counts these characters in their escaped form towards its own quota.
+const sizeOf = (value: unknown) =>
+  new TextEncoder().encode(
+    JSON.stringify(value).replace(/[<\u2028\u2029]/g, "\\u003C"),
+  ).length;
 function storageGet(): Promise<Database> {
   return new Promise((resolve, reject) =>
     chrome.storage.local.get("database", (result) => {
@@ -22,12 +32,6 @@ function storageGet(): Promise<Database> {
   );
 }
 function storageSet(database: Database): Promise<void> {
-  if (new TextEncoder().encode(JSON.stringify(database)).length > LIMIT)
-    return Promise.reject(
-      Error(
-        "保存容量の上限（8 MiB）です。設定から不要なデータを削除してください。",
-      ),
-    );
   return new Promise((resolve, reject) =>
     chrome.storage.local.set({ database }, () => {
       const error = chrome.runtime.lastError;
@@ -35,6 +39,24 @@ function storageSet(database: Database): Promise<void> {
       else resolve();
     }),
   );
+}
+function removeFields(
+  db: Database,
+  page: string,
+  match: (field: string) => boolean,
+): boolean {
+  const fields = db.pages[page]?.fields ?? {};
+  const removed = Object.keys(fields).filter(match);
+  for (const field of removed) delete fields[field];
+  if (removed.length && !Object.keys(fields).length) delete db.pages[page];
+  return removed.length > 0;
+}
+async function tidy() {
+  const db = await storageGet();
+  const changed = Object.keys(db.pages).filter((page) =>
+    removeFields(db, page, hasPrivateName),
+  );
+  if (changed.length) await storageSet(db);
 }
 const root = chrome.runtime.getURL("");
 const isUI = (sender: chrome.runtime.MessageSender) =>
@@ -83,7 +105,7 @@ async function handle(msg: any, sender: chrome.runtime.MessageSender) {
         count: Object.keys(p.fields).length,
         updated: p.updated,
       })),
-      bytes: new TextEncoder().encode(JSON.stringify(db)).length,
+      bytes: sizeOf(db),
     };
   if (msg.type === "settings" && ui) {
     db.settings = checkedSettings(msg.settings);
@@ -125,10 +147,15 @@ async function handle(msg: any, sender: chrome.runtime.MessageSender) {
   const token = tokenFor(db, key);
   if (msg.type === "read")
     return {
-      settings: db.settings,
+      settings: siteSettings(db.settings, key),
       record: active(db.settings, key) ? db.pages[key] : undefined,
       token,
     };
+  if (msg.type === "forget") {
+    if (removeFields(db, key, (field) => msg.fields.includes(field)))
+      await storageSet(db);
+    return true;
+  }
   if (msg.type === "save") {
     if (!sameToken(token, msg.token) || !active(db.settings, key))
       return { stale: true };
@@ -138,20 +165,39 @@ async function handle(msg: any, sender: chrome.runtime.MessageSender) {
       Array.isArray(msg.fields)
     )
       throw Error("保存データが不正です");
+    const incoming = Object.entries<FieldRecord>(msg.fields);
+    const accepted = incoming.filter((field) => sizeOf(field) <= FIELD_LIMIT);
+    const error =
+      accepted.length < incoming.length
+        ? "1項目の上限（1 MiB）を超えた入力は保存していません。"
+        : "";
     const fields = mergeFields(
       db.pages[key]?.fields ?? {},
-      msg.fields,
+      Object.fromEntries(accepted),
       db.settings,
     );
-    if (!Object.keys(fields).length) return { saved: 0 };
+    if (!accepted.length || !Object.keys(fields).length)
+      return { saved: 0, error };
     const updated = Date.now();
     db.pages[key] = { fields, updated };
+    const { origin } = new URL(key);
+    const site = Object.entries(db.pages).filter(
+      ([url]) => new URL(url).origin === origin,
+    );
+    if (sizeOf(site) > SITE_LIMIT)
+      throw Error(
+        "このサイトの保存容量の上限（6 MiB）です。設定から不要なデータを削除してください。",
+      );
+    if (sizeOf(db) > LIMIT)
+      throw Error(
+        "保存容量の上限（8 MiB）です。設定から不要なデータを削除してください。",
+      );
     await storageSet(db);
-    return { saved: updated };
+    return { saved: updated, error };
   }
   throw Error("未対応の操作です");
 }
-let queue: Promise<unknown> = Promise.resolve();
+let queue: Promise<unknown> = tidy().catch(() => {});
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   const task = queue.then(() => handle(msg, sender));
   queue = task.catch(() => {});

@@ -1,7 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { entries, valueOf, pristine, apply, compatible } from "../src/fields";
+import {
+  entries,
+  valueOf,
+  pristine,
+  apply,
+  compatible,
+  hasPrivateName,
+  privateKeys,
+  rememberPasswords,
+} from "../src/fields";
 import {
   defaults,
   initialDB,
@@ -71,6 +80,314 @@ test("sensitive fields, disabled fieldsets and form autocomplete off excluded", 
   assert.deepEqual(
     entries(d).map((e) => e.element.id),
     ["safe"],
+  );
+});
+const privateNames = [
+  "otp_code",
+  "sms_otp",
+  "smsOTP",
+  "OTPCode",
+  "OTPcode",
+  "otp1",
+  "totp",
+  "pin",
+  "PIN",
+  "pin_code",
+  "pinCode",
+  "pincode",
+  "user-pin",
+  "cvv",
+  "cvv2",
+  "card_cvv",
+  "cardCvv",
+  "cardcvc",
+  "securityCode",
+  "security_code",
+  "card_code",
+  "card_no",
+  "cardNo",
+  "ccnum",
+  "cc_number",
+  "billingccnumber",
+  "card-number",
+  "cardNumber2",
+  "creditcard",
+  "cardExpiry",
+  "cc-exp",
+  "pwd",
+  "new_pwd",
+  "user_password",
+  "passWord",
+  "PASSword",
+  "pass-code",
+  "clientSecret",
+  "csrfToken",
+  "one_time_code",
+  "verificationCode",
+  "confirmation_code",
+  "auth_code",
+  "smsCode",
+  "2fa",
+  "mfa_code",
+  "確認コード",
+  "認証番号",
+  "暗証番号",
+  "パスワード",
+  "ワンタイムコード",
+  "カード番号",
+  "カード No.",
+  "カード有効期限",
+  "ｾｷｭﾘﾃｨｺｰﾄﾞ",
+  "ＰＩＮ",
+  "セキュリティ番号",
+  "カード確認番号",
+  "トークン",
+  "card_verification_value",
+  "ccv",
+  "mfacode",
+  "2facode",
+  "one-time password",
+  "one-time 6-digit code",
+  "pass",
+  "user_pass",
+  "pw",
+  "recovery_code",
+  "backupCode",
+  "api_key",
+  "privateKey",
+];
+const ordinaryNames = [
+  "shipping",
+  "shippingNo",
+  "spinner",
+  "spinNumber",
+  "compass",
+  "compassCode",
+  "compass_code",
+  "opinion",
+  "pinterest",
+  "pineapple",
+  "hotpot",
+  "footprint",
+  "option",
+  "laptop",
+  "stopInput",
+  "accNumber",
+  "acc_no",
+  "account_number",
+  "phoneTime",
+  "secretary",
+  "cardholder",
+  "postcard_code",
+  "discardCode",
+  "occ_no",
+  "bypass_code",
+  "stopcock_no",
+  "success_exp",
+  "cardNotes",
+  "cardExperience",
+  "business_card",
+  "cvCategory",
+  "cvVersion",
+  "code",
+  "postal_code",
+  "zipCode",
+  "promoCode",
+  "country_code",
+  "author_code",
+  "discount",
+  "passenger",
+  "passport",
+  "確認事項",
+  "ご確認",
+  "カードの色",
+  "カードノート",
+  "郵便番号",
+  "商品コード",
+  "クレジットカード",
+  "有効期限",
+  "exp_month",
+  "確認番号",
+  "access_code",
+  "one_time_donation",
+  "Select one time slot",
+  "boarding_pass",
+  "backup_contact",
+  "keyboard",
+];
+const sources: Record<string, (name: string) => string> = {
+  id: (name) => `<input id="${name}">`,
+  name: (name) => `<input name="${name}">`,
+  placeholder: (name) => `<input id="x" placeholder="${name}">`,
+  "aria-label": (name) => `<input id="x" aria-label="${name}">`,
+  label: (name) => `<label for="x">${name}</label><input id="x">`,
+  autocomplete: (name) => `<input id="x" autocomplete="${name}">`,
+};
+for (const [source, html] of Object.entries(sources)) {
+  test(`fields that must not be kept are recognized by ${source}`, () => {
+    for (const name of privateNames)
+      assert.equal(entries(dom(html(name))).length, 0, name);
+  });
+  test(`ordinary fields remain eligible by ${source}`, () => {
+    for (const name of ordinaryNames)
+      assert.equal(entries(dom(html(name))).length, 1, name);
+  });
+}
+test("stored keys are judged by id and name only when they can be read", () => {
+  const key = (id: string, name: string) =>
+    JSON.stringify([
+      "form",
+      JSON.stringify(["INPUT", "text", id, name, "", false]),
+    ]);
+  for (const name of privateNames) {
+    assert.equal(hasPrivateName(key(name, "")), true, name);
+    assert.equal(hasPrivateName(key("", name)), true, name);
+  }
+  for (const name of ordinaryNames)
+    assert.equal(hasPrivateName(key(name, name)), false, name);
+  for (const other of ["x", "otp", "[]", "null", '["otp","otp"]'])
+    assert.equal(hasPrivateName(other), false);
+});
+test("stored keys of a page are matched to its fields that must not be kept", () => {
+  const form = (label: string, type = "text") =>
+    dom(
+      `<form><label>${label}<input id="a" type="${type}"></label><input id="memo"></form>`,
+    );
+  const stored = entries(form("名前")).map((e) => e.key);
+  assert.equal(stored.length, 2);
+  assert.deepEqual(privateKeys(form("名前"), stored), []);
+  assert.deepEqual(privateKeys(form("確認コード"), stored), [stored[0]]);
+  assert.deepEqual(privateKeys(form("名前", "password"), stored), [stored[0]]);
+  const other = entries(dom('<form><input id="a"></form>')).map((e) => e.key);
+  assert.deepEqual(privateKeys(form("確認コード"), other), []);
+  const both = dom(
+    '<form><input name="a"><input name="a" type="password"></form>',
+  );
+  assert.deepEqual(
+    privateKeys(
+      both,
+      entries(both).map((e) => e.key),
+    ),
+    [],
+  );
+});
+test("a password shown as text stays excluded and keeps the form identity", () => {
+  const html =
+    '<form><input id="a" type="password"><input id="memo"></form><input id="b">';
+  const d = dom(html);
+  const before = entries(d).map((e) => e.key);
+  const field = d.getElementById("a") as HTMLInputElement;
+  field.type = "text";
+  assert.deepEqual(
+    entries(d).map((e) => e.key),
+    before,
+  );
+  assert.deepEqual(
+    entries(d).map((e) => e.element.id),
+    ["memo", "b"],
+  );
+});
+test("a reused element is judged as the field it has become", async () => {
+  const next = '<form><input id="phone" name="phone"><input id="memo"></form>';
+  const stored = entries(dom(next)).map((e) => e.key);
+  for (const order of [
+    ["type", "id", "name"],
+    ["name", "id", "type"],
+  ]) {
+    const d = dom(
+      '<form><input id="a" name="a" type="password"><input id="memo"></form>',
+    );
+    const field = d.getElementById("a") as HTMLInputElement;
+    entries(d);
+    const observer = new d.defaultView!.MutationObserver(rememberPasswords);
+    observer.observe(d, {
+      subtree: true,
+      attributeFilter: ["type", "id", "name"],
+      attributeOldValue: true,
+    });
+    for (const name of order)
+      field.setAttribute(name, name === "type" ? "text" : "phone");
+    await Promise.resolve();
+    assert.deepEqual(
+      entries(d).map((e) => e.key),
+      stored,
+    );
+    assert.deepEqual(privateKeys(d, stored), []);
+  }
+});
+test("a password shown before it was examined is remembered", async () => {
+  const d = dom('<input id="a" type="password">');
+  const field = d.getElementById("a") as HTMLInputElement;
+  const observer = new d.defaultView!.MutationObserver(rememberPasswords);
+  observer.observe(field, {
+    attributeFilter: ["type", "id", "name"],
+    attributeOldValue: true,
+  });
+  field.type = "text";
+  await Promise.resolve();
+  assert.equal(entries(d).length, 0);
+});
+test("only the text of a label itself is considered", () => {
+  const eligible = (html: string) => entries(dom(html)).length;
+  assert.equal(
+    eligible(
+      '<label>お問い合わせ<select id="a"><option>確認コードが届かない</option></select></label>',
+    ),
+    1,
+  );
+  assert.equal(
+    eligible('<label>本文<textarea id="a">確認コード</textarea></label>'),
+    1,
+  );
+  assert.equal(
+    eligible(
+      '<label><span>確認<b>コード</b></span><select id="a"></select></label>',
+    ),
+    0,
+  );
+  assert.equal(
+    eligible(
+      '<textarea id="a" placeholder="確認コードは書かないでください"></textarea>',
+    ),
+    1,
+  );
+});
+test("both answers of a choice are treated alike", () => {
+  for (const names of [
+    ["has_card_yes", "has_card_no"],
+    ["gift_card_yes", "gift_card_no"],
+    ["hasCardYes", "hasCardNo"],
+    ["pass", "fail"],
+  ]) {
+    const all = entries(
+      dom(
+        names
+          .map((id) => `<input type="radio" name="x" id="${id}" value="${id}">`)
+          .join(""),
+      ),
+    );
+    assert.equal(all.length, 2, names[1]);
+    for (const { key } of all) assert.equal(hasPrivateName(key), false);
+  }
+});
+test("a form with an unusable action is identified like any other", () => {
+  const html = '<form action="https://[/save?q=1"><input id="a"></form>';
+  const [entry] = entries(dom(html));
+  assert.equal(entry.element.id, "a");
+  assert.equal(entries(dom(html))[0].key, entry.key);
+  assert.equal(entry.key.includes("q=1"), false);
+});
+test("the stored key format is unchanged", () => {
+  const [entry] = entries(
+    dom('<form id="f" action="/save?q=1" method="POST"><input id="a"></form>'),
+  );
+  const own = '["INPUT","text","a","","",false]';
+  assert.equal(
+    entry.key,
+    JSON.stringify([
+      JSON.stringify([["f", "", "https://example.test/save", "post"], [own]]),
+      own,
+    ]),
   );
 });
 test("ambiguous fields/forms are not position matched", () => {
